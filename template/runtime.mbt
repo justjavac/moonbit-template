@@ -15,10 +15,11 @@ pub(open) trait Render {
 /// The current generator mostly reports parse and codegen problems before
 /// rendering, but this error type gives runtime integrations a stable place for
 /// checked failures such as invalid dynamic includes.
+#derive(Eq, Debug)
 pub(all) suberror RenderError {
   Message(String)
   InvalidInclude(String)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend RenderError with Eq::{equal, not_equal}
@@ -78,8 +79,101 @@ pub extend SafeHtml with Show::{output}
 /// Generated templates call this for expression output before applying the
 /// escaped or raw write path, so any type with a `Show` implementation can be
 /// rendered consistently.
+///
+/// `Show::to_string` is the same entry point string interpolation uses, but
+/// calling it directly lets types that override it — `String` in particular —
+/// return their existing value instead of allocating a formatted copy.
 pub fn[T : Show] render_value(value : T) -> String {
-  "\{value}"
+  value.to_string()
+}
+
+///|
+/// The escape classifications returned by `classify_escape`.
+///
+/// A payload-free enum keeps the scan allocation-free, and the escaped
+/// characters are all ASCII, so code units at or above `128` are classified
+/// without being decoded into a `Char`. The scan therefore never touches
+/// surrogate pairs.
+priv enum Escape {
+  Plain
+  Amp
+  Lt
+  Gt
+  Quot
+  Apos
+}
+
+///|
+/// Classifies one UTF-16 code unit for HTML escaping.
+#inline
+fn classify_escape(code : UInt16) -> Escape {
+  if code.to_int() < 128 {
+    match code.unsafe_to_char() {
+      '&' => Amp
+      '<' => Lt
+      '>' => Gt
+      '"' => Quot
+      '\'' => Apos
+      _ => Plain
+    }
+  } else {
+    Plain
+  }
+}
+
+///|
+/// Returns the offset of the first code unit that needs escaping.
+///
+/// The result is the string length when nothing needs escaping, which lets
+/// `escape_html` return the input unchanged after a single scan.
+fn first_escape(value : String) -> Int32 {
+  let len = value.length()
+  let mut offset = 0
+  let mut scanning = true
+  while offset < len && scanning {
+    match classify_escape(value.unsafe_get(offset)) {
+      Plain => offset = offset + 1
+      _ => scanning = false
+    }
+  }
+  offset
+}
+
+///|
+/// Appends `value` to `out` starting at `start`, escaping as it goes.
+///
+/// `[0, start)` must already be plain: the caller either wrote it itself or
+/// proved it needs no escaping, which is what lets `escape_html` skip a second
+/// scan. Runs between escapable characters are copied as views, so this path
+/// neither builds intermediate strings nor decodes characters: the code-unit
+/// scan can never split a surrogate pair, and the blit copies whole runs.
+fn write_escaped_from(
+  out : StringBuilder,
+  value : String,
+  start : Int32,
+) -> Unit {
+  let len = value.length()
+  let mut copied = 0
+  for offset = start; offset < len; offset = offset + 1 {
+    let entity = match classify_escape(value.unsafe_get(offset)) {
+      Plain => ""
+      Amp => "&amp;"
+      Lt => "&lt;"
+      Gt => "&gt;"
+      Quot => "&quot;"
+      Apos => "&#39;"
+    }
+    if !entity.is_empty() {
+      if copied < offset {
+        out.write_stringview(value.unsafe_view(start=copied, end=offset))
+      }
+      out.write_string(entity)
+      copied = offset + 1
+    }
+  }
+  if copied < len {
+    out.write_stringview(value.unsafe_view(start=copied, end=len))
+  }
 }
 
 ///|
@@ -88,18 +182,17 @@ pub fn[T : Show] render_value(value : T) -> String {
 /// The returned string is safe to place in normal HTML text positions produced
 /// by templates. Raw output must be requested explicitly through template syntax
 /// or by rendering trusted `SafeHtml`.
+///
+/// Strings that contain none of those characters are returned unchanged instead
+/// of being copied, which is the common case for template data. MoonBit strings
+/// are immutable, so sharing the input is safe.
 pub fn escape_html(value : String) -> String {
-  let out = StringBuilder()
-  for ch in value {
-    match ch {
-      '&' => out.write_string("&amp;")
-      '<' => out.write_string("&lt;")
-      '>' => out.write_string("&gt;")
-      '"' => out.write_string("&quot;")
-      '\'' => out.write_string("&#39;")
-      _ => out.write_char(ch)
-    }
+  let first = first_escape(value)
+  if first == value.length() {
+    return value
   }
+  let out = StringBuilder(capacity=value.length() + 8)
+  write_escaped_from(out, value, first)
   out.to_string()
 }
 
@@ -116,7 +209,8 @@ pub fn write_raw(out : StringBuilder, value : String) -> Unit {
 /// Escapes text and writes it into a template output buffer.
 ///
 /// This is the default output path for generated escaped expressions such as
-/// `<%= value %>`.
+/// `<%= value %>`. Escaping happens while writing, so no intermediate escaped
+/// string is allocated.
 pub fn write_escaped(out : StringBuilder, value : String) -> Unit {
-  out.write_string(escape_html(value))
+  write_escaped_from(out, value, 0)
 }

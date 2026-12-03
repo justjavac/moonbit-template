@@ -3,11 +3,12 @@
 ///
 /// `offset` is the raw string offset used by scanners, while `line` and
 /// `column` are intended for human-readable diagnostics.
+#derive(Eq, ToJson, Debug)
 pub(all) struct SourcePos {
   offset : Int32
   line : Int32
   column : Int32
-} derive(Eq, ToJson, Debug)
+}
 
 ///|
 pub extend SourcePos with Eq::{equal, not_equal}
@@ -30,11 +31,12 @@ pub fn pos(offset~ : Int32, line~ : Int32, column~ : Int32) -> SourcePos {
 /// The `start` position points at the first character in the range and `end`
 /// points just after the range. This keeps parser and codegen diagnostics easy
 /// to map back to the original template or MoonBit source.
+#derive(Eq, ToJson, Debug)
 pub(all) struct SourceSpan {
   file : String
   start : SourcePos
   end : SourcePos
-} derive(Eq, ToJson, Debug)
+}
 
 ///|
 pub extend SourceSpan with Eq::{equal, not_equal}
@@ -58,6 +60,7 @@ pub fn span(file~ : String, start~ : SourcePos, end~ : SourcePos) -> SourceSpan 
 /// Escaped expressions correspond to `<%= ... %>`, raw expressions correspond
 /// to `<%- ... %>`, statements correspond to `<% ... %>`, includes correspond
 /// to `<%~ "path" %>`, and comments correspond to `<%# ... %>`.
+#derive(Eq, ToJson, Debug)
 pub(all) enum TemplateNode {
   Text(text~ : String, span~ : SourceSpan)
   EscapedExpr(expr~ : String, span~ : SourceSpan)
@@ -65,7 +68,7 @@ pub(all) enum TemplateNode {
   Statement(code~ : String, span~ : SourceSpan)
   Include(path~ : String, span~ : SourceSpan)
   Comment(text~ : String, span~ : SourceSpan)
-} derive(Eq, ToJson, Debug)
+}
 
 ///|
 pub extend TemplateNode with Eq::{equal, not_equal}
@@ -132,10 +135,11 @@ pub fn comment_node(text : String, span : SourceSpan) -> TemplateNode {
 ///
 /// `path` identifies the source template for diagnostics, and `nodes` stores
 /// the parsed items in render order.
+#derive(Eq, ToJson, Debug)
 pub(all) struct Template {
   path : String
   nodes : Array[TemplateNode]
-} derive(Eq, ToJson, Debug)
+}
 
 ///|
 pub extend Template with Eq::{equal, not_equal}
@@ -158,13 +162,14 @@ pub fn template(path~ : String, nodes~ : Array[TemplateNode]) -> Template {
 /// Codegen uses the binding to connect a MoonBit struct with a template file.
 /// `field_names` records the struct fields that may be referenced without
 /// `self.` inside templates; generated code prefixes them automatically.
+#derive(Eq, ToJson, Debug)
 pub(all) struct TemplateBinding {
   source_path : String
   template_path : String
   struct_name : String
   field_names : Array[String]
   span : SourceSpan
-} derive(Eq, ToJson, Debug)
+}
 
 ///|
 pub extend TemplateBinding with Eq::{equal, not_equal}

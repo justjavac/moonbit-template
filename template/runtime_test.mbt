@@ -11,6 +11,31 @@ impl @template.Render for TinyPage with fn render(self) {
 }
 
 ///|
+test "escape html leaves plain text untouched" {
+  inspect(@template.escape_html("plain text 123"), content="plain text 123")
+  inspect(@template.escape_html(""), content="")
+}
+
+///|
+test "escape html preserves non-ASCII and surrogate pairs" {
+  inspect(@template.escape_html("中文 😀 ok"), content="中文 😀 ok")
+  inspect(@template.escape_html("😀<b>😀"), content="😀&lt;b&gt;😀")
+  inspect(@template.escape_html("a😀&😀b"), content="a😀&amp;😀b")
+}
+
+///|
+test "write escaped matches escape html" {
+  let samples = [
+    "", "plain", "<a href=\"/x?y=1&z='2'\">Hi</a>", "😀&😀", "&&&", "'", "\"",
+  ]
+  for sample in samples {
+    let out = StringBuilder()
+    @template.write_escaped(out, sample)
+    inspect(out.to_string(), content=@template.escape_html(sample))
+  }
+}
+
+///|
 test "escape html special characters" {
   inspect(
     @template.escape_html("<a href=\"/x?y=1&z='2'\">Hi</a>"),

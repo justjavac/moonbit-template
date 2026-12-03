@@ -31,10 +31,11 @@ pub fn write_escaped(StringBuilder, String) -> Unit
 pub fn write_raw(StringBuilder, String) -> Unit
 
 // Errors
+#derive(Eq, @debug.Debug)
 pub(all) suberror RenderError {
   Message(String)
   InvalidInclude(String)
-} derive(Eq, @debug.Debug)
+}
 pub fn RenderError::equal(Self, Self) -> Bool
 pub fn RenderError::not_equal(Self, Self) -> Bool
 pub fn RenderError::to_repr(Self) -> @debug.Repr

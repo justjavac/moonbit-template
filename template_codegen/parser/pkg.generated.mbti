@@ -10,10 +10,11 @@ import {
 pub fn parse(String, String) -> @ast.Template raise ParseError
 
 // Errors
+#derive(Eq, @debug.Debug)
 pub(all) suberror ParseError {
-  UnclosedTag(path~ : String, offset~ : Int)
-  InvalidInclude(path~ : String, offset~ : Int, content~ : String)
-} derive(Eq, @debug.Debug)
+  UnclosedTag(path~ : String, offset~ : Int32)
+  InvalidInclude(path~ : String, offset~ : Int32, content~ : String)
+}
 pub fn ParseError::equal(Self, Self) -> Bool
 pub fn ParseError::not_equal(Self, Self) -> Bool
 pub fn ParseError::to_repr(Self) -> @debug.Repr

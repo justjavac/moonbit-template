@@ -2,3 +2,7 @@ import {
   "justjavac/template_codegen/ast",
   "moonbitlang/core/debug",
 }
+
+import {
+  "moonbitlang/core/bench",
+} for "test"

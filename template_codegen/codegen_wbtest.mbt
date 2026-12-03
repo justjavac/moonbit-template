@@ -1,4 +1,5 @@
 ///|
+#warnings("-result_error_return")
 fn[T, E : Error] try_result_codegen_wbtest(f : () -> T raise E) -> Result[T, E] {
   try f() catch {
     e => Err(e)
@@ -102,7 +103,7 @@ test "scan source binding errors" {
   })
   guard missing_close
     is Err(
-      InvalidBinding(message="expected closing ')' after template path", ..)
+      InvalidBinding(message="expected closing ')' after template path", ..),
     ) else {
     fail("expected closing paren error")
   }
@@ -222,4 +223,132 @@ test "generate from files reports missing template" {
   guard result is Err(MissingTemplate(_)) else {
     fail("expected MissingTemplate")
   }
+}
+
+///|
+test "generate one emits one render implementation" {
+  let input = template_input(
+    source_path="main.mbt",
+    template_path="templates/one.mtpl",
+    struct_name="OnePage",
+    field_names=["name"],
+    content="<p><%= name %></p>",
+  )
+  inspect(
+    try! generate_one(input),
+    content=(
+      #|///|
+      #|/// Generated render implementation for templates/one.mtpl.
+      #|pub impl @template.Render for OnePage with render(self) {
+      #|  let out = StringBuilder()
+      #|  out.write_string("<p>")
+      #|  out.write_string(@template.escape_html(@template.render_value(self.name)))
+      #|  out.write_string("</p>")
+      #|  out.to_string()
+      #|}
+      #|
+    ),
+  )
+}
+
+///|
+test "includes merge adjacent text runs" {
+  let dir = "_build/template_codegen_merge_test"
+  if !@fs.path_exists(dir) {
+    try! @fs.create_dir(dir)
+  }
+  let source_path = dir + "/merge.mbt"
+  @fs.write_string_to_file(
+    source_path, "#tpl.path(\"merge.mtpl\")\npub(all) struct MergePage {}\n",
+  )
+  @fs.write_string_to_file(
+    dir + "/merge.mtpl",
+    "before<%~ \"part.mtpl\" %>after",
+  )
+  @fs.write_string_to_file(dir + "/part.mtpl", "-middle-")
+  let output_path = dir + "/tpl.generated.mbt"
+  try! generate_from_files([source_path], output_path)
+  let generated = try! @fs.read_file_to_string(output_path)
+  assert_true(generated.contains("out.write_string(\"before-middle-after\")"))
+}
+
+///|
+test "include paths resolve against the including template" {
+  let dir = "_build/template_codegen_nested_include_test"
+  if !@fs.path_exists(dir) {
+    try! @fs.create_dir(dir)
+  }
+  let source_path = dir + "/nested.mbt"
+  @fs.write_string_to_file(
+    source_path, "#tpl.path(\"page.mtpl\")\npub(all) struct NestedPage {}\n",
+  )
+  @fs.write_string_to_file(dir + "/page.mtpl", "<%~ \"partials/head.mtpl\" %>")
+  try! @fs.create_dir(dir + "/partials")
+  @fs.write_string_to_file(dir + "/partials/head.mtpl", "<head>nested</head>")
+  let output_path = dir + "/tpl.generated.mbt"
+  try! generate_from_files([source_path], output_path)
+  let generated = try! @fs.read_file_to_string(output_path)
+  assert_true(generated.contains("<head>nested</head>"))
+}
+
+///|
+test "path helpers handle separators and absolute children" {
+  inspect(dirname_path("templates/page.mtpl"), content="templates")
+  inspect(dirname_path("page.mtpl"), content=".")
+  inspect(dirname_path("/page.mtpl"), content="/")
+  inspect(dirname_path("a\\b\\page.mtpl"), content="a\\b")
+  inspect(
+    join_path("templates", "footer.mtpl"),
+    content="templates/footer.mtpl",
+  )
+  inspect(
+    join_path("templates/", "footer.mtpl"),
+    content="templates/footer.mtpl",
+  )
+  inspect(join_path("templates", "/abs.mtpl"), content="/abs.mtpl")
+  inspect(join_path("templates", "C:/abs.mtpl"), content="C:/abs.mtpl")
+  inspect(join_path(".", "footer.mtpl"), content="footer.mtpl")
+}
+
+///|
+test "filter qualification leaves quoted text alone" {
+  inspect(
+    qualify_filters("name |> default(fallback=\"a |> b\")"),
+    content="name |> @template.default(fallback=\"a |> b\")",
+  )
+  inspect(qualify_filters("plain"), content="plain")
+}
+
+///|
+test "template code qualification edge cases" {
+  // No declared fields: expressions are returned unchanged.
+  inspect(qualify_template_code("name", []), content="name")
+  // Field references reached through `.` or `@` are left alone.
+  inspect(
+    qualify_template_code("self.name + @mod.name", ["name"]),
+    content="self.name + @mod.name",
+  )
+  // Labels keep their bare identifier.
+  inspect(qualify_template_code("f(name=1)", ["name"]), content="f(name=1)")
+  // Quoted literals keep their text, including escapes.
+  inspect(qualify_template_code("f(\"name\")", ["name"]), content="f(\"name\")")
+  inspect(
+    qualify_filters("f(\"a |> b\") |> trim"),
+    content=(
+      #|f("a |> b") |> @template.trim
+    ),
+  )
+  inspect(qualify_filters("f('x') || g"), content="f('x') || g")
+  inspect(qualify_filters("f(\"a\\\\b\")"), content="f(\"a\\\\b\")")
+}
+
+///|
+test "generated literals escape carriage returns" {
+  let input = template_input(
+    source_path="main.mbt",
+    template_path="templates/cr.mtpl",
+    struct_name="CrPage",
+    content="a\r\nb",
+  )
+  assert_true(try! generate_one(input).contains("a\\r\\nb"))
 }

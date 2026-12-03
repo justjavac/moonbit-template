@@ -1,4 +1,5 @@
 ///|
+#warnings("-result_error_return")
 fn[T, E : Error] try_result_parser_parser_test(
   f : () -> T raise E,
 ) -> Result[T, E] {

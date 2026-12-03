@@ -43,7 +43,7 @@ options(
         "templates/partials/footer.mtpl",
       ],
       "output": "tpl.generated.mbt",
-      "command": "moonx justjavac/template_codegen@0.1.4 --scan $input -o $output",
+      "command": "moonx justjavac/template_codegen@0.1.6 --scan $input -o $output",
     },
   ],
 )
@@ -139,6 +139,18 @@ moon -C examples run list
 moon -C examples run layout
 moon -C examples run filter_pipelines
 ```
+
+## Benchmarks
+
+`moon bench` runs the rendering benchmarks in `template` and the code generation
+benchmarks in `template_codegen` and `template_codegen/parser`:
+
+```bash
+moon bench --release
+```
+
+Small string helpers are measured in batches, so divide the reported mean by the
+batch size noted in the benchmark name to get the per-call cost.
 
 ## License
 

@@ -1,9 +1,9 @@
 name = "justjavac/template_examples"
 
-version = "0.1.1"
+version = "0.1.2"
 
 import {
-  "justjavac/template@0.1.1",
+  "justjavac/template@0.1.3",
 }
 
 readme = "README.mbt.md"

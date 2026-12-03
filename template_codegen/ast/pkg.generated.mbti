@@ -3,6 +3,7 @@ package "justjavac/template_codegen/ast"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -12,7 +13,9 @@ pub fn escaped_expr_node(String, SourceSpan) -> TemplateNode
 
 pub fn include_node(String, SourceSpan) -> TemplateNode
 
-pub fn pos(offset~ : Int, line~ : Int, column~ : Int) -> SourcePos
+pub fn line_index(String) -> LineIndex
+
+pub fn pos(offset~ : Int32, line~ : Int32, column~ : Int32) -> SourcePos
 
 pub fn raw_expr_node(String, SourceSpan) -> TemplateNode
 
@@ -29,47 +32,57 @@ pub fn text_node(String, SourceSpan) -> TemplateNode
 // Errors
 
 // Types and methods
+pub struct LineIndex {
+  line_starts : Array[Int32]
+}
+pub fn LineIndex::position(Self, Int32) -> SourcePos
+
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct SourcePos {
-  offset : Int
-  line : Int
-  column : Int
-} derive(Eq, ToJson, @debug.Debug)
+  offset : Int32
+  line : Int32
+  column : Int32
+}
 pub fn SourcePos::equal(Self, Self) -> Bool
 pub fn SourcePos::not_equal(Self, Self) -> Bool
-pub fn SourcePos::to_json(Self) -> Json
+pub fn SourcePos::to_json(Self) -> @json.Json
 pub fn SourcePos::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct SourceSpan {
   file : String
   start : SourcePos
   end : SourcePos
-} derive(Eq, ToJson, @debug.Debug)
+}
 pub fn SourceSpan::equal(Self, Self) -> Bool
 pub fn SourceSpan::not_equal(Self, Self) -> Bool
-pub fn SourceSpan::to_json(Self) -> Json
+pub fn SourceSpan::to_json(Self) -> @json.Json
 pub fn SourceSpan::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct Template {
   path : String
   nodes : Array[TemplateNode]
-} derive(Eq, ToJson, @debug.Debug)
+}
 pub fn Template::equal(Self, Self) -> Bool
 pub fn Template::not_equal(Self, Self) -> Bool
-pub fn Template::to_json(Self) -> Json
+pub fn Template::to_json(Self) -> @json.Json
 pub fn Template::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct TemplateBinding {
   source_path : String
   template_path : String
   struct_name : String
   field_names : Array[String]
   span : SourceSpan
-} derive(Eq, ToJson, @debug.Debug)
+}
 pub fn TemplateBinding::equal(Self, Self) -> Bool
 pub fn TemplateBinding::not_equal(Self, Self) -> Bool
-pub fn TemplateBinding::to_json(Self) -> Json
+pub fn TemplateBinding::to_json(Self) -> @json.Json
 pub fn TemplateBinding::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) enum TemplateNode {
   Text(text~ : String, span~ : SourceSpan)
   EscapedExpr(expr~ : String, span~ : SourceSpan)
@@ -77,10 +90,10 @@ pub(all) enum TemplateNode {
   Statement(code~ : String, span~ : SourceSpan)
   Include(path~ : String, span~ : SourceSpan)
   Comment(text~ : String, span~ : SourceSpan)
-} derive(Eq, ToJson, @debug.Debug)
+}
 pub fn TemplateNode::equal(Self, Self) -> Bool
 pub fn TemplateNode::not_equal(Self, Self) -> Bool
-pub fn TemplateNode::to_json(Self) -> Json
+pub fn TemplateNode::to_json(Self) -> @json.Json
 pub fn TemplateNode::to_repr(Self) -> @debug.Repr
 
 // Type aliases

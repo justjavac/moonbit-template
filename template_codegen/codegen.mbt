@@ -5,12 +5,13 @@
 /// `#tpl.path` source bindings, `MissingTemplate` reports files that cannot be
 /// found, and `UnexpandedInclude` protects in-memory generation from emitting a
 /// renderer that still contains static include nodes.
+#derive(Eq, Debug)
 pub(all) suberror CodegenError {
   InvalidArguments(String)
   InvalidBinding(source_path~ : String, offset~ : Int32, message~ : String)
   MissingTemplate(String)
   UnexpandedInclude(path~ : String)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend CodegenError with Eq::{equal, not_equal}
@@ -19,19 +20,24 @@ pub extend CodegenError with Eq::{equal, not_equal}
 pub extend CodegenError with @debug.Debug::{to_repr}
 
 ///|
+/// Header written at the top of every generated source file.
+let generated_header : String = "// Generated using `template_codegen`, DON'T EDIT IT\n"
+
+///|
 /// A source binding plus its loaded template content.
 ///
 /// `source_path`, `template_path`, and `struct_name` identify the source
 /// binding. `field_names` is used to rewrite bare template field references to
 /// `self.<field>`, and `content` stores the template text after any static
 /// includes have been expanded.
+#derive(Eq, ToJson, Debug)
 pub(all) struct TemplateInput {
   source_path : String
   template_path : String
   struct_name : String
   field_names : Array[String]
   content : String
-} derive(Eq, ToJson, Debug)
+}
 
 ///|
 /// Creates an in-memory generation input.
@@ -57,6 +63,9 @@ pub fn template_input(
 /// codegen; MoonBit syntax and type checking remain the compiler's job. Field
 /// names from the struct body are collected so generated template code can add
 /// `self.` automatically where needed.
+///
+/// The scan walks a `StringView` over `source`, so locating the next marker does
+/// not copy the remaining suffix.
 pub fn scan_source(
   source_path : String,
   source : String,
@@ -64,8 +73,10 @@ pub fn scan_source(
   let bindings : Array[@ast.TemplateBinding] = []
   let marker = "#tpl.path("
   let len = source.length()
+  let view = source[:]
+  let index = @ast.line_index(source)
   for offset = 0; offset < len; {
-    let rest = source.unsafe_substring(start=offset, end=len)
+    let rest = view.unsafe_view(start=offset, end=len)
     match rest.find(marker) {
       None => continue len
       Some(relative_marker) => {
@@ -80,9 +91,7 @@ pub fn scan_source(
             )
           Some((template_path, after_path)) => {
             let after_attr = skip_ws(source, after_path)
-            if after_attr >= len ||
-              source.unsafe_substring(start=after_attr, end=after_attr + 1) !=
-              ")" {
+            if after_attr >= len || source.get_char(after_attr) != Some(')') {
               raise InvalidBinding(
                 source_path~,
                 offset=after_attr,
@@ -97,12 +106,12 @@ pub fn scan_source(
                   offset=search_start,
                   message="expected struct after #tpl.path",
                 )
-              Some((struct_name, after_name, _struct_start)) => {
-                let field_names = read_struct_fields(source, _struct_start)
+              Some((struct_name, after_name, struct_start)) => {
+                let field_names = read_struct_fields(source, struct_start)
                 let span = @ast.span(
                   file=source_path,
-                  start=position_at(source, attr_start),
-                  end=position_at(source, after_name),
+                  start=index.position(attr_start),
+                  end=index.position(after_name),
                 )
                 bindings.push(
                   @ast.template_binding(
@@ -133,10 +142,11 @@ pub fn scan_source(
 /// target package's `moon.pkg`.
 pub fn generate(inputs : Array[TemplateInput]) -> String raise {
   let out = StringBuilder()
-  out.write_string("// Generated using `template_codegen`, DON'T EDIT IT\n")
+  out.write_string(generated_header)
   for input in inputs {
     out.write_string("\n")
-    out.write_string(generate_one(input))
+    let template = @parser.parse(input.template_path, input.content)
+    write_render(out, template, input.struct_name, input.field_names)
   }
   out.to_string()
 }
@@ -150,18 +160,29 @@ pub fn generate(inputs : Array[TemplateInput]) -> String raise {
 pub fn generate_one(input : TemplateInput) -> String raise {
   let template = @parser.parse(input.template_path, input.content)
   let out = StringBuilder()
+  write_render(out, template, input.struct_name, input.field_names)
+  out.to_string()
+}
+
+///|
+/// Emits the `Render` implementation for one parsed template.
+fn write_render(
+  out : StringBuilder,
+  template : @ast.Template,
+  struct_name : String,
+  field_names : Array[String],
+) -> Unit raise CodegenError {
   out.write_string("///|\n")
   out.write_string("/// Generated render implementation for ")
-  out.write_string(input.template_path)
+  out.write_string(template.path)
   out.write_string(".\n")
   out.write_string("pub impl @template.Render for ")
-  out.write_string(input.struct_name)
+  out.write_string(struct_name)
   out.write_string(" with render(self) {\n")
   out.write_string("  let out = StringBuilder()\n")
-  write_nodes(out, template.nodes, input.field_names)
+  write_nodes(out, template.nodes, field_names)
   out.write_string("  out.to_string()\n")
   out.write_string("}\n")
-  out.to_string()
 }
 
 ///|
@@ -169,13 +190,14 @@ pub fn generate_one(input : TemplateInput) -> String raise {
 ///
 /// Only `.mbt` inputs are scanned, and the output path is ignored if it appears
 /// in the input list. Template paths are resolved relative to the source file
-/// that owns the `#tpl.path` attribute, and static includes are expanded before
-/// source generation.
+/// that owns the `#tpl.path` attribute, and static includes are expanded at the
+/// AST level, so each template file is read and parsed exactly once.
 pub fn generate_from_files(
   source_files : Array[String],
   output_path : String,
 ) -> Unit raise {
-  let inputs : Array[TemplateInput] = []
+  let out = StringBuilder()
+  out.write_string(generated_header)
   for source_path in source_files {
     if source_path == output_path || !source_path.has_suffix(".mbt") {
       continue
@@ -187,22 +209,21 @@ pub fn generate_from_files(
         binding.source_path,
         binding.template_path,
       )
-      if !@fs.path_exists(template_path) {
-        raise MissingTemplate(template_path)
-      }
-      let content = read_template_with_includes(template_path)
-      inputs.push(
-        template_input(
-          source_path=binding.source_path,
-          template_path=binding.template_path,
-          struct_name=binding.struct_name,
-          field_names=binding.field_names,
-          content~,
-        ),
+      let nodes : Array[@ast.TemplateNode] = []
+      load_template_nodes(nodes, template_path)
+      out.write_string("\n")
+      // The doc comment names the template as written in the source binding, so
+      // generated files stay readable even when the binding resolves through a
+      // relative directory.
+      write_render(
+        out,
+        @ast.template(path=binding.template_path, nodes~),
+        binding.struct_name,
+        binding.field_names,
       )
     }
   }
-  @fs.write_string_to_file(output_path, generate(inputs))
+  @fs.write_string_to_file(output_path, out.to_string())
 }
 
 ///|
@@ -302,7 +323,7 @@ fn write_text_statement(out : StringBuilder, text : String) -> Unit {
 ///|
 /// Returns a MoonBit string literal for generated source.
 fn moon_string_literal(value : String) -> String {
-  let out = StringBuilder()
+  let out = StringBuilder(capacity=value.length() + 2)
   out.write_char('"')
   for ch in value {
     match ch {
@@ -338,39 +359,46 @@ pub fn qualify_template_code(
 /// Already-qualified calls such as `value |> @custom.filter` are preserved.
 /// Bare identifiers after `|>` are treated as runtime filters so generated
 /// packages only need an explicit dependency on `justjavac/template`.
+///
+/// Quoted literals are copied verbatim, so a filter argument such as
+/// `default(fallback="a |> b")` keeps its text unchanged.
 pub fn qualify_filters(expr : String) -> String {
-  let out = StringBuilder()
+  let out = StringBuilder(capacity=expr.length() + 16)
   let len = expr.length()
   for offset = 0; offset < len; {
-    let rest = expr.unsafe_substring(start=offset, end=len)
-    match rest.find("|>") {
-      None => {
-        out.write_string(rest)
-        continue len
-      }
-      Some(relative_pipe) => {
-        let pipe = offset + relative_pipe
-        out.write_string(expr.unsafe_substring(start=offset, end=pipe + 2))
-        let after_space = copy_ws(expr, pipe + 2, out)
-        if after_space < len &&
-          expr.unsafe_substring(start=after_space, end=after_space + 1) == "@" {
-          continue after_space
-        } else {
-          match expr.get_char(after_space) {
-            Some(ch) if is_ident_start(ch) => {
-              let ident_end = take_ident(expr, after_space)
-              let ident = expr.unsafe_substring(
-                start=after_space,
-                end=ident_end,
-              )
-              out.write_string("@template.")
-              out.write_string(ident)
-              continue ident_end
+    match expr.get_char(offset) {
+      Some('"') => continue copy_quoted_literal(expr, offset, '"', out)
+      Some('\'') => continue copy_quoted_literal(expr, offset, '\'', out)
+      Some('|') =>
+        if offset + 1 < len && expr.get_char(offset + 1) == Some('>') {
+          out.write_string("|>")
+          let after_space = copy_ws(expr, offset + 2, out)
+          if after_space < len && expr.get_char(after_space) == Some('@') {
+            continue after_space
+          } else {
+            match expr.get_char(after_space) {
+              Some(ch) if is_ident_start(ch) => {
+                let ident_end = take_ident(expr, after_space)
+                let ident = expr.unsafe_substring(
+                  start=after_space,
+                  end=ident_end,
+                )
+                out.write_string("@template.")
+                out.write_string(ident)
+                continue ident_end
+              }
+              _ => continue after_space
             }
-            _ => continue after_space
           }
+        } else {
+          out.write_char('|')
+          continue offset + 1
         }
+      Some(ch) => {
+        out.write_char(ch)
+        continue offset + 1
       }
+      None => continue len
     }
   } nobreak {
     out.to_string()
@@ -383,7 +411,7 @@ fn prefix_self_fields(code : String, field_names : Array[String]) -> String {
   if field_names.is_empty() {
     return code
   }
-  let out = StringBuilder()
+  let out = StringBuilder(capacity=code.length() + 16)
   let len = code.length()
   for offset = 0; offset < len; {
     match code.get_char(offset) {
@@ -496,7 +524,7 @@ fn copy_ws(source : String, offset : Int32, out : StringBuilder) -> Int32 {
 fn read_quoted_string(source : String, offset : Int32) -> (String, Int32)? {
   let len = source.length()
   let start = skip_ws(source, offset)
-  if start >= len || source.unsafe_substring(start~, end=start + 1) != "\"" {
+  if start >= len || source.get_char(start) != Some('"') {
     return None
   }
   let mut current = start + 1
@@ -518,7 +546,7 @@ fn read_quoted_string(source : String, offset : Int32) -> (String, Int32)? {
 /// Locates the struct name following an attribute.
 fn find_struct_name(source : String, offset : Int32) -> (String, Int32, Int32)? {
   let len = source.length()
-  let rest = source.unsafe_substring(start=offset, end=len)
+  let rest = source.unsafe_view(start=offset, end=len)
   match rest.find("struct") {
     None => None
     Some(relative_struct) => {
@@ -559,9 +587,7 @@ fn read_struct_fields(source : String, struct_start : Int32) -> Array[String] {
           Some(ch) if is_ident_start(ch) => {
             let ident_end = take_ident(source, offset)
             let after_ident = skip_ws(source, ident_end)
-            if after_ident < close &&
-              source.unsafe_substring(start=after_ident, end=after_ident + 1) ==
-              ":" {
+            if after_ident < close && source.get_char(after_ident) == Some(':') {
               fields.push(source.unsafe_substring(start=offset, end=ident_end))
             }
             offset = ident_end
@@ -662,51 +688,68 @@ fn resolve_template_path(
 }
 
 ///|
-/// Reads a template file and expands static include tags recursively.
-fn read_template_with_includes(template_path : String) -> String raise {
+/// Appends a template file's nodes to `nodes`, splicing static includes in place.
+///
+/// Expansion happens on the AST instead of on template text, so a template file
+/// is parsed exactly once and the generated source never needs a second parse.
+/// Missing include files report `MissingTemplate` with the resolved path.
+fn load_template_nodes(
+  nodes : Array[@ast.TemplateNode],
+  template_path : String,
+) -> Unit raise {
+  if !@fs.path_exists(template_path) {
+    raise MissingTemplate(template_path)
+  }
   let source = @fs.read_file_to_string(template_path)
   let template = @parser.parse(template_path, source)
-  let out = StringBuilder()
   let base = dirname_path(template_path)
   for node in template.nodes {
     match node {
-      Include(path~, ..) => {
-        let include_path = join_path(base, path)
-        out.write_string(read_template_with_includes(include_path))
-      }
-      Text(text~, ..) => out.write_string(text)
-      EscapedExpr(expr~, ..) => {
-        out.write_string("<%= ")
-        out.write_string(expr)
-        out.write_string(" %>")
-      }
-      RawExpr(expr~, ..) => {
-        out.write_string("<%- ")
-        out.write_string(expr)
-        out.write_string(" %>")
-      }
-      Statement(code~, ..) => {
-        out.write_string("<% ")
-        out.write_string(code)
-        out.write_string(" %>")
-      }
-      Comment(text~, ..) => {
-        out.write_string("<%# ")
-        out.write_string(text)
-        out.write_string(" %>")
-      }
+      Include(path~, ..) => load_template_nodes(nodes, join_path(base, path))
+      _ => push_node(nodes, node)
     }
   }
-  out.to_string()
+}
+
+///|
+/// Appends a node, merging it into the previous text node when both are text.
+///
+/// Splicing an include splits the surrounding text into separate nodes. Merging
+/// them back keeps the generated source at one `write_string` call per text run,
+/// which is both smaller and easier to read. The merged node keeps the span of
+/// the run's first node.
+fn push_node(
+  nodes : Array[@ast.TemplateNode],
+  node : @ast.TemplateNode,
+) -> Unit {
+  match nodes.last() {
+    Some(Text(text=previous, span~)) =>
+      match node {
+        Text(text~, ..) => {
+          let merged = StringBuilder(capacity=previous.length() + text.length())
+          merged.write_string(previous)
+          merged.write_string(text)
+          nodes[nodes.length() - 1] = @ast.text_node(merged.to_string(), span)
+        }
+        _ => nodes.push(node)
+      }
+    _ => nodes.push(node)
+  }
 }
 
 ///|
 /// Returns the directory part of a path using either slash style.
+///
+/// The scan works on UTF-16 code units, so `last_sep` can be used directly as a
+/// `String::unsafe_substring` offset even when the path contains non-BMP
+/// characters.
 fn dirname_path(path : String) -> String {
+  let len = path.length()
   let mut last_sep = -1
-  for index, ch in path {
-    if ch == '/' || ch == '\\' {
-      last_sep = index
+  for offset = 0; offset < len; offset = offset + 1 {
+    let code = path.unsafe_get(offset).to_int()
+    if code == '/'.to_int() || code == '\\'.to_int() {
+      last_sep = offset
     }
   }
   if last_sep < 0 {
@@ -723,7 +766,7 @@ fn dirname_path(path : String) -> String {
 fn join_path(base : String, child : String) -> String {
   if child.has_prefix("/") ||
     child.has_prefix("\\") ||
-    (child.length() > 1 && child.unsafe_substring(start=1, end=2) == ":") {
+    (child.length() > 1 && child.get_char(1) == Some(':')) {
     child
   } else if base == "." || base.is_empty() {
     child
@@ -732,21 +775,4 @@ fn join_path(base : String, child : String) -> String {
   } else {
     base + "/" + child
   }
-}
-
-///|
-/// Computes a 1-based source position for scanner diagnostics.
-fn position_at(source : String, offset : Int32) -> @ast.SourcePos {
-  let prefix = source.unsafe_substring(start=0, end=offset)
-  let mut line = 1
-  let mut column = 1
-  for ch in prefix {
-    if ch == '\n' {
-      line = line + 1
-      column = 1
-    } else {
-      column = column + 1
-    }
-  }
-  @ast.pos(offset~, line~, column~)
 }

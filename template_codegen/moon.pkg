@@ -6,4 +6,8 @@ import {
   "moonbitlang/x/fs",
 }
 
+import {
+  "moonbitlang/core/bench",
+} for "wbtest"
+
 pkgtype(kind: "executable")
