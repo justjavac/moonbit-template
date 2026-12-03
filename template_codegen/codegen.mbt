@@ -276,6 +276,11 @@ fn parse_args(args : Array[String]) -> CliOptions raise CodegenError {
 
 ///|
 /// Emits MoonBit statements for parsed template nodes.
+///
+/// Escaped and raw expressions are written through the runtime helpers instead
+/// of building a string and appending it: `write_escaped` escapes into the
+/// output buffer directly, so an escaped value never allocates an intermediate
+/// string.
 fn write_nodes(
   out : StringBuilder,
   nodes : Array[@ast.TemplateNode],
@@ -287,14 +292,14 @@ fn write_nodes(
       EscapedExpr(expr~, ..) => {
         let qualified = qualify_template_code(expr, field_names)
         out.write_string(
-          "  out.write_string(@template.escape_html(@template.render_value(",
+          "  @template.write_escaped(out, @template.render_value(",
         )
         out.write_string(qualified)
-        out.write_string(")))\n")
+        out.write_string("))\n")
       }
       RawExpr(expr~, ..) => {
         let qualified = qualify_template_code(expr, field_names)
-        out.write_string("  out.write_string(@template.render_value(")
+        out.write_string("  @template.write_raw(out, @template.render_value(")
         out.write_string(qualified)
         out.write_string("))\n")
       }

@@ -77,9 +77,9 @@ test "generate render implementation" {
       #|  out.write_string("<article>\n")
       #|  let visible = true
       #|  out.write_string("<h1>")
-      #|  out.write_string(@template.escape_html(@template.render_value(self.name |> @template.trim |> @template.upper)))
+      #|  @template.write_escaped(out, @template.render_value(self.name |> @template.trim |> @template.upper))
       #|  out.write_string("</h1>")
-      #|  out.write_string(@template.render_value(self.bio))
+      #|  @template.write_raw(out, @template.render_value(self.bio))
       #|  out.write_string("</article>")
       #|  out.to_string()
       #|}
@@ -242,7 +242,7 @@ test "generate one emits one render implementation" {
       #|pub impl @template.Render for OnePage with render(self) {
       #|  let out = StringBuilder()
       #|  out.write_string("<p>")
-      #|  out.write_string(@template.escape_html(@template.render_value(self.name)))
+      #|  @template.write_escaped(out, @template.render_value(self.name))
       #|  out.write_string("</p>")
       #|  out.to_string()
       #|}

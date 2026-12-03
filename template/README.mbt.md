@@ -42,7 +42,7 @@ options(
         "templates/partials/footer.mtpl",
       ],
       "output": "tpl.generated.mbt",
-      "command": "moonx justjavac/template_codegen@0.1.6 --scan $input -o $output",
+      "command": "moonx justjavac/template_codegen@0.1.7 --scan $input -o $output",
     },
   ],
 )

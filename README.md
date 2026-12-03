@@ -43,7 +43,7 @@ options(
         "templates/partials/footer.mtpl",
       ],
       "output": "tpl.generated.mbt",
-      "command": "moonx justjavac/template_codegen@0.1.6 --scan $input -o $output",
+      "command": "moonx justjavac/template_codegen@0.1.7 --scan $input -o $output",
     },
   ],
 )
@@ -114,7 +114,8 @@ language. Instead, codegen rewrites short names on the right side of `|>`:
 Generated form:
 
 ```moonbit
-@template.escape_html(
+@template.write_escaped(
+  out,
   @template.render_value(self.title |> @template.trim |> @template.upper),
 )
 ```

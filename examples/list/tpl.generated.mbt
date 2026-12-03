@@ -5,7 +5,7 @@
 pub impl @template.Render for TodoListPage with render(self) {
   let out = StringBuilder()
   out.write_string("<section class=\"todo-list\">\n  <h1>")
-  out.write_string(@template.escape_html(@template.render_value(self.list.title |> @template.trim)))
+  @template.write_escaped(out, @template.render_value(self.list.title |> @template.trim))
   out.write_string("</h1>\n\n  ")
   if self.list.items.length() == 0 {
   out.write_string("\n    <p>No items yet.</p>\n  ")
@@ -15,11 +15,11 @@ pub impl @template.Render for TodoListPage with render(self) {
   out.write_string("\n      ")
   if item.done {
   out.write_string("\n        <li class=\"done\">")
-  out.write_string(@template.escape_html(@template.render_value(item.title)))
+  @template.write_escaped(out, @template.render_value(item.title))
   out.write_string("</li>\n      ")
   } else {
   out.write_string("\n        <li>")
-  out.write_string(@template.escape_html(@template.render_value(item.title)))
+  @template.write_escaped(out, @template.render_value(item.title))
   out.write_string("</li>\n      ")
   }
   out.write_string("\n    ")
