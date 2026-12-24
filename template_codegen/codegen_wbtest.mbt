@@ -283,7 +283,9 @@ test "include paths resolve against the including template" {
     source_path, "#tpl.path(\"page.mtpl\")\npub(all) struct NestedPage {}\n",
   )
   @fs.write_string_to_file(dir + "/page.mtpl", "<%~ \"partials/head.mtpl\" %>")
-  try! @fs.create_dir(dir + "/partials")
+  if !@fs.path_exists(dir + "/partials") {
+    try! @fs.create_dir(dir + "/partials")
+  }
   @fs.write_string_to_file(dir + "/partials/head.mtpl", "<head>nested</head>")
   let output_path = dir + "/tpl.generated.mbt"
   try! generate_from_files([source_path], output_path)
